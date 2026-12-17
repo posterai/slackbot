@@ -8,16 +8,17 @@ Each capability is a **feature** in `src/features/`. The first one is **review s
 
 | Command | What it does |
 |---|---|
-| `/sandbox` | Opens a picker: choose a feature (by PR title) and Start/resume, Pause or Delete. |
+| `/sandbox` | Opens a picker: choose a feature (by PR title) to see what it does, then Start/resume, Pause or Delete. |
 | `/sandbox status` | Lists every sandbox with its state, when it pauses, its link and password, and buttons to act on it. |
 | `/sandbox up #917` | Quick path. Also `stop`/`destroy`, and the argument can be a PR number, branch or part of the PR title. |
 | `/sandbox help` | Usage. |
 
 - **Which sandboxes are offered:** open, non-draft pcaicode PRs with the `sandbox` label, plus any sandbox that already exists. To make a feature available, label its PR.
 - **How it works:**
-  1. The bot posts the request in the channel.
+  1. The bot posts the request in the channel, with a summary of the PR.
   2. It dispatches pcaicode's `.github/workflows/sandbox.yml` (via the GitHub App) with that message as the thread to reply in.
-  3. The workflow posts the URL and password, or a failure link, in the thread.
+  3. The workflow posts the URL, password and test users, or a failure link, in the thread.
+  - The summary is the start of the PR description: its opening paragraph and a few bullets, up to the test plan. Write those for the people who'll try it.
   - Status comes straight from E2B: pcaicode's sandbox CLI stores the branch and password as sandbox metadata. See pcaicode doc-015.
 - **Where it works:** only in channels listed in `SANDBOX_ALLOWED_CHANNEL_IDS`. Elsewhere it answers privately with a pointer to the channel. Deleting asks for confirmation.
 

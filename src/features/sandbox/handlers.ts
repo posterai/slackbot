@@ -6,6 +6,7 @@ import type {
   SlackActionMiddlewareArgs,
   SlackCommandMiddlewareArgs,
   SlackViewMiddlewareArgs,
+  StaticSelectAction,
   ViewSubmitAction,
 } from "@slack/bolt";
 import { getCatalog, isAction, resolveItem } from "./catalog";
@@ -25,6 +26,8 @@ import {
   loadingModal,
   messageModal,
   PICKER_CALLBACK_ID,
+  PICKER_ITEM_ACTION_ID,
+  PICKER_ITEM_BLOCK_ID,
   pickerModal,
   statusBlocks,
   USAGE,
@@ -175,6 +178,36 @@ async function onButton({
   }
 }
 
+/** Shows the chosen feature's details in the picker. Best effort: the picker works without. */
+async function onPickerSelect({
+  ack,
+  action,
+  body,
+  client,
+  logger,
+}: AllMiddlewareArgs &
+  SlackActionMiddlewareArgs<BlockAction<StaticSelectAction>>) {
+  await ack();
+  const { view } = body;
+  if (!view) return;
+  try {
+    const items = await getCatalog();
+    const selected = items.find(
+      (i) => i.branch === action.selected_option?.value,
+    );
+    if (!selected) return;
+    const { channel } = JSON.parse(view.private_metadata) as {
+      channel: string;
+    };
+    await client.views.update({
+      view_id: view.id,
+      view: pickerModal(items, channel, selected),
+    });
+  } catch (error) {
+    logger.warn("couldn't show the sandbox's details", error);
+  }
+}
+
 /**
  * Runs a modal's action. The modal closes once the request is posted; if posting fails,
  * it shows why instead, since there's no channel message to carry the error.
@@ -268,6 +301,10 @@ export function registerSandbox(app: App) {
   app.action<BlockAction<ButtonAction>>(
     new RegExp(`^${BUTTON_ACTION_PREFIX}`),
     onButton,
+  );
+  app.action<BlockAction<StaticSelectAction>>(
+    { block_id: PICKER_ITEM_BLOCK_ID, action_id: PICKER_ITEM_ACTION_ID },
+    onPickerSelect,
   );
   app.view<ViewSubmitAction>(PICKER_CALLBACK_ID, onPickerSubmit);
   app.view<ViewSubmitAction>(CONFIRM_DESTROY_CALLBACK_ID, onConfirmDestroy);

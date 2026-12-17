@@ -3,6 +3,7 @@ import { buildCatalog } from "./catalog";
 import { candidate, live } from "./fixtures";
 import {
   BUTTON_ACTION_PREFIX,
+  describePr,
   describeState,
   pickerModal,
   statusBlocks,
@@ -40,7 +41,7 @@ describe("pickerModal", () => {
       }
     ).element;
     expect(select.options).toHaveLength(100);
-    expect(select.options[0].text.text).toMatch(/^Feature \d+ \(#\d+\)$/);
+    expect(select.options[0].text.text).toMatch(/^#\d+ Feature \d+$/);
     expect(JSON.parse(view.private_metadata ?? "")).toEqual({
       channel: "C_SANDBOX",
     });
@@ -55,6 +56,38 @@ describe("pickerModal", () => {
       view.blocks[0] as { element: { options: { text: { text: string } }[] } }
     ).element;
     expect(select.options[0].text.text.length).toBe(75);
+  });
+});
+
+describe("PR details", () => {
+  const [item] = buildCatalog(
+    [
+      candidate({
+        prTitle: "Fix <b> & co",
+        summary: { intro: "A < B", highlights: ["Uses & more"] },
+      }),
+    ],
+    [],
+  );
+
+  it("shows the state and what it is in the option, PR number first", () => {
+    const option = JSON.stringify(pickerModal([item], "C").blocks[0]);
+    expect(option).toContain("#917 Fix <b> & co");
+    expect(option).toContain("No sandbox yet · A < B");
+  });
+
+  it("adds details once a feature is selected, escaped for mrkdwn", () => {
+    expect(pickerModal([item], "C").blocks).toHaveLength(3);
+    const view = pickerModal([item], "C", item);
+    expect(view.blocks).toHaveLength(4);
+    const { text } = view.blocks[1] as { text: { text: string } };
+    expect(text.text).toContain("|Fix &lt;b&gt; &amp; co (#917)>*");
+    expect(text.text).toContain("A &lt; B\n• Uses &amp; more\nPR by octocat");
+  });
+
+  it("has no PR details for a sandbox without one", () => {
+    const [bare] = buildCatalog([], [live()]);
+    expect(describePr(bare)).toEqual([]);
   });
 });
 

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { config } from "./fixtures";
 import {
   dispatchWorkflow,
+  errorText,
   findRunUrl,
   isAllowedChannel,
   notAllowedText,
@@ -28,6 +29,23 @@ describe("allow-list", () => {
     expect(
       notAllowedText({ ...config, SANDBOX_ALLOWED_CHANNEL_IDS: [] }),
     ).toContain("aren't enabled");
+  });
+});
+
+describe("errorText", () => {
+  it.each(["channel_not_found", "not_in_channel"])(
+    "turns Slack's %s into an invite hint",
+    (code) => {
+      const error = Object.assign(new Error(`An API error occurred: ${code}`), {
+        data: { ok: false, error: code },
+      });
+      expect(errorText(error)).toContain("/invite @PosterChild");
+    },
+  );
+  it("passes other errors through", () => {
+    expect(errorText(new Error("boom"))).toBe("boom");
+    expect(errorText("plain")).toBe("plain");
+    expect(errorText(undefined)).toBe("undefined");
   });
 });
 

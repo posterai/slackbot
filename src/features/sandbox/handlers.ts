@@ -10,7 +10,12 @@ import type {
 } from "@slack/bolt";
 import { getCatalog, isAction, resolveItem } from "./catalog";
 import { sandboxConfig } from "./config";
-import { isAllowedChannel, notAllowedText, runSandboxAction } from "./run";
+import {
+  errorText,
+  isAllowedChannel,
+  notAllowedText,
+  runSandboxAction,
+} from "./run";
 import {
   type ActionRequest,
   BUTTON_ACTION_PREFIX,
@@ -24,8 +29,6 @@ import {
   statusBlocks,
   USAGE,
 } from "./views";
-
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 async function onCommand({
   ack,
@@ -133,7 +136,7 @@ async function onCommand({
     logger.error("/sandbox failed", error);
     await respond({
       response_type: "ephemeral",
-      text: `:warning: Something went wrong: ${errorText(error)}`,
+      text: `:warning: ${errorText(error)}`,
     });
   }
 }
@@ -169,6 +172,43 @@ async function onButton({
       replace_original: false,
       text: `:warning: ${errorText(error)}`,
     });
+  }
+}
+
+/**
+ * Runs a modal's action. The modal closes once the request is posted; if posting fails,
+ * it shows why instead, since there's no channel message to carry the error.
+ */
+async function runFromModal({
+  ack,
+  body,
+  client,
+  logger,
+  request,
+}: Pick<
+  AllMiddlewareArgs & SlackViewMiddlewareArgs<ViewSubmitAction>,
+  "ack" | "body" | "client" | "logger"
+> & { request: ActionRequest }) {
+  let acked = false;
+  try {
+    await runSandboxAction({
+      client,
+      logger,
+      userId: body.user.id,
+      request,
+      onPosted: async () => {
+        acked = true;
+        await ack();
+      },
+    });
+  } catch (error) {
+    logger.error("sandbox modal action failed", error);
+    if (!acked) {
+      await ack({
+        response_action: "update",
+        view: messageModal(`:warning: ${errorText(error)}`),
+      });
+    }
   }
 }
 
@@ -209,13 +249,7 @@ async function onPickerSubmit({
     });
     return;
   }
-  await ack();
-  await runSandboxAction({
-    client,
-    logger,
-    userId: body.user.id,
-    request,
-  }).catch((error) => logger.error("sandbox picker action failed", error));
+  await runFromModal({ ack, body, client, logger, request });
 }
 
 async function onConfirmDestroy({
@@ -225,14 +259,8 @@ async function onConfirmDestroy({
   client,
   logger,
 }: AllMiddlewareArgs & SlackViewMiddlewareArgs<ViewSubmitAction>) {
-  await ack();
   const request = JSON.parse(view.private_metadata) as ActionRequest;
-  await runSandboxAction({
-    client,
-    logger,
-    userId: body.user.id,
-    request,
-  }).catch((error) => logger.error("sandbox destroy failed", error));
+  await runFromModal({ ack, body, client, logger, request });
 }
 
 export function registerSandbox(app: App) {

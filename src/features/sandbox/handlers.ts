@@ -43,13 +43,17 @@ async function onCommand({
     return;
   }
 
-  const config = sandboxConfig();
-  if (!isAllowedChannel(command.channel_id, config)) {
-    await respond({ response_type: "ephemeral", text: notAllowedText(config) });
-    return;
-  }
-
   try {
+    // Inside the try: it throws when a variable is missing, and the user should see that.
+    const config = sandboxConfig();
+    if (!isAllowedChannel(command.channel_id, config)) {
+      await respond({
+        response_type: "ephemeral",
+        text: notAllowedText(config),
+      });
+      return;
+    }
+
     if (sub === "") {
       // Open first: trigger_id expires after 3 s, and GitHub + E2B can take longer.
       const opened = await client.views.open({

@@ -52,7 +52,8 @@ function confirmDestroy(name: string) {
     title: { type: "plain_text" as const, text: "Delete sandbox?" },
     text: {
       type: "mrkdwn" as const,
-      text: `This deletes the sandbox for *${name}* and everything entered in it. The next start makes a new one with a new URL and fresh seed data.`,
+      // Slack caps confirm text at 300 chars.
+      text: `This deletes the sandbox for *${clip(name, 150)}* and everything entered in it. The next start makes a new one with a new URL and fresh seed data.`,
     },
     confirm: { type: "plain_text" as const, text: "Delete" },
     deny: { type: "plain_text" as const, text: "Cancel" },
@@ -98,6 +99,9 @@ function actionButtons(item: CatalogItem): KnownBlock {
   return { type: "actions", elements };
 }
 
+/** Slack rejects messages over 50 blocks; each item takes two, plus header and footers. */
+export const MAX_STATUS_ITEMS = 23;
+
 export function statusBlocks(
   items: CatalogItem[],
   opts: { buttons: boolean; label: string },
@@ -119,7 +123,17 @@ export function statusBlocks(
       text: { type: "plain_text", text: "Review sandboxes" },
     },
   ];
-  for (const item of items) {
+  // When there are too many, drop paused sandboxes without a labeled PR first.
+  const isPriority = (i: CatalogItem) =>
+    i.sandbox?.state === "running" || i.prNumber !== undefined;
+  const shown =
+    items.length > MAX_STATUS_ITEMS
+      ? [
+          ...items.filter(isPriority),
+          ...items.filter((i) => !isPriority(i)),
+        ].slice(0, MAX_STATUS_ITEMS)
+      : items;
+  for (const item of shown) {
     const lines = [itemTitle(item), describeStateMrkdwn(item)];
     const s = item.sandbox;
     if (s) {
@@ -133,6 +147,18 @@ export function statusBlocks(
       text: { type: "mrkdwn", text: lines.join("\n") },
     });
     if (opts.buttons) blocks.push(actionButtons(item));
+  }
+  const hidden = items.length - shown.length;
+  if (hidden > 0) {
+    blocks.push({
+      type: "context",
+      elements: [
+        {
+          type: "mrkdwn",
+          text: `…and ${hidden} more. Run \`/sandbox\` to pick from the full list.`,
+        },
+      ],
+    });
   }
   blocks.push({
     type: "context",

@@ -106,6 +106,36 @@ describe("statusBlocks", () => {
     expect(actionIds(blocks)).toEqual([]);
   });
 
+  it("stays within Slack's 50 blocks, keeping labeled PRs", () => {
+    const sandboxes = Array.from({ length: 30 }, (_, i) =>
+      live({ branch: `b${i}`, state: "paused" }),
+    );
+    const blocks = statusBlocks(buildCatalog([candidate()], sandboxes), {
+      buttons: true,
+      label: "sandbox",
+    });
+    expect(blocks.length).toBeLessThanOrEqual(50);
+    const text = JSON.stringify(blocks);
+    expect(text).toContain("Impact site wizard");
+    expect(text).toContain("and 8 more");
+  });
+
+  it("keeps the delete dialog within Slack's 300 chars", () => {
+    const blocks = statusBlocks(
+      buildCatalog([candidate({ prTitle: "x".repeat(250) })], [live()]),
+      { buttons: true, label: "sandbox" },
+    );
+    const confirms = blocks
+      .flatMap((b) =>
+        b.type === "actions"
+          ? (b.elements as { confirm?: { text: { text: string } } }[])
+          : [],
+      )
+      .flatMap((e) => (e.confirm ? [e.confirm.text.text.length] : []));
+    expect(confirms).toHaveLength(1);
+    expect(confirms[0]).toBeLessThanOrEqual(300);
+  });
+
   it("explains the label when empty", () => {
     expect(
       JSON.stringify(statusBlocks([], { buttons: true, label: "sandbox" })),

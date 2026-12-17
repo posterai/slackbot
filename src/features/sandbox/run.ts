@@ -22,6 +22,16 @@ export function notAllowedText(
     : "Sandboxes aren't enabled in any channel yet (SANDBOX_ALLOWED_CHANNEL_IDS is empty).";
 }
 
+/** What to show someone when an action fails. */
+export function errorText(error: unknown): string {
+  const code = (error as { data?: { error?: string } } | null)?.data?.error;
+  // Slack says channel_not_found for a private channel the bot isn't in.
+  if (code === "channel_not_found" || code === "not_in_channel") {
+    return "I can't post in this channel. Invite me with `/invite @PosterChild`, then try again.";
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * The workflow_dispatch inputs for pcaicode's `.github/workflows/sandbox.yml`.
  * `slack_channel` / `slack_thread_ts` make the workflow reply in our thread instead of
@@ -95,26 +105,25 @@ function headline(request: ActionRequest, userId: string): string {
  * Posts the request in the channel, dispatches the workflow with that message as the
  * thread to reply in, then links the Actions run. The workflow posts the result (URL,
  * password, or failure) in the thread.
+ *
+ * Throws if it can't post; `onPosted` runs once it has, before the slower GitHub calls.
  */
 export async function runSandboxAction({
   client,
   logger,
   request,
   userId,
+  onPosted,
 }: {
   client: WebClient;
   logger: Logger;
   request: ActionRequest;
   userId: string;
+  onPosted?: () => Promise<void>;
 }): Promise<void> {
   const config = sandboxConfig();
   if (!isAllowedChannel(request.channel, config)) {
-    await client.chat.postEphemeral({
-      channel: request.channel,
-      user: userId,
-      text: notAllowedText(config),
-    });
-    return;
+    throw new Error(notAllowedText(config));
   }
 
   const posted = await client.chat.postMessage({
@@ -123,6 +132,7 @@ export async function runSandboxAction({
   });
   const ts = posted.ts;
   if (!ts) throw new Error("chat.postMessage returned no ts");
+  await onPosted?.();
 
   const octokit = getOctokit();
   try {

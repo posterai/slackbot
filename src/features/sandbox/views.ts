@@ -5,6 +5,7 @@ import {
   type CatalogItem,
   type SandboxAction,
 } from "./catalog";
+import { clip } from "./summary";
 
 export const PICKER_CALLBACK_ID = "sandbox_picker";
 export const CONFIRM_DESTROY_CALLBACK_ID = "sandbox_confirm_destroy";
@@ -19,9 +20,16 @@ export type ActionRequest = {
   channel: string;
 };
 
+/** The picker's feature select; choosing one shows its details. */
+export const PICKER_ITEM_BLOCK_ID = "item";
+export const PICKER_ITEM_ACTION_ID = "branch";
+
 /** Slack caps plain_text in options at 75 chars. */
-const clip = (s: string, max = 75) =>
-  s.length > max ? `${s.slice(0, max - 1)}…` : s;
+const MAX_OPTION_TEXT = 75;
+
+/** PR text can hold anything; these three characters are special in mrkdwn. */
+const escapeMrkdwn = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 const hhmmUtc = (d: Date) =>
   `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
@@ -43,8 +51,37 @@ function describeStateMrkdwn(item: CatalogItem): string {
   return `:large_green_circle: Running · pauses <!date^${unix}^{time}|${hhmmUtc(s.endAt)}>`;
 }
 
-function itemTitle(item: CatalogItem): string {
-  return item.prUrl ? `*<${item.prUrl}|${item.name}>*` : `*${item.name}*`;
+export function itemTitle(item: Pick<CatalogItem, "name" | "prUrl">): string {
+  const name = escapeMrkdwn(item.name);
+  return item.prUrl ? `*<${item.prUrl}|${name}>*` : `*${name}*`;
+}
+
+/** What the feature is and who made it, as mrkdwn lines. Empty when there's no PR. */
+export function describePr(item: CatalogItem): string[] {
+  if (item.prNumber === undefined) return [];
+  const { intro, highlights = [] } = item.summary ?? {};
+  return [
+    ...(intro ? [escapeMrkdwn(intro)] : []),
+    ...highlights.map((h) => `• ${escapeMrkdwn(h)}`),
+    `${item.prAuthor ? `PR by ${item.prAuthor} · ` : ""}\`${item.branch}\``,
+  ];
+}
+
+/** PR number first, so it survives clipping. */
+function optionText(item: CatalogItem): string {
+  const text =
+    item.prNumber === undefined
+      ? item.name
+      : `#${item.prNumber} ${item.name.replace(/ \(#\d+\)$/, "")}`;
+  return clip(text, MAX_OPTION_TEXT);
+}
+
+function optionDescription(item: CatalogItem): string {
+  const about = item.summary?.intro ?? item.summary?.highlights[0];
+  return clip(
+    [describeState(item), about].filter(Boolean).join(" · "),
+    MAX_OPTION_TEXT,
+  );
 }
 
 function confirmDestroy(name: string) {
@@ -53,7 +90,7 @@ function confirmDestroy(name: string) {
     text: {
       type: "mrkdwn" as const,
       // Slack caps confirm text at 300 chars.
-      text: `This deletes the sandbox for *${clip(name, 150)}* and everything entered in it. The next start makes a new one with a new URL and fresh seed data.`,
+      text: `This deletes the sandbox for *${escapeMrkdwn(clip(name, 120))}* and everything entered in it. The next start makes a new one with a new URL and fresh seed data.`,
     },
     confirm: { type: "plain_text" as const, text: "Delete" },
     deny: { type: "plain_text" as const, text: "Cancel" },
@@ -135,6 +172,8 @@ export function statusBlocks(
       : items;
   for (const item of shown) {
     const lines = [itemTitle(item), describeStateMrkdwn(item)];
+    const about = item.summary?.intro ?? item.summary?.highlights[0];
+    if (about) lines.push(escapeMrkdwn(clip(about, 200)));
     const s = item.sandbox;
     if (s) {
       lines.push(`<${s.appUrl}|Open app>`);
@@ -198,15 +237,33 @@ export function messageModal(text: string): ModalView {
   };
 }
 
+function detailsBlock(item: CatalogItem): KnownBlock {
+  return {
+    type: "section",
+    text: {
+      type: "mrkdwn",
+      text: [
+        itemTitle(item),
+        describeStateMrkdwn(item),
+        ...describePr(item),
+      ].join("\n"),
+    },
+  };
+}
+
 /** Slack allows at most 100 options in a static select. */
 const MAX_OPTIONS = 100;
 
-export function pickerModal(items: CatalogItem[], channel: string): ModalView {
+export function pickerModal(
+  items: CatalogItem[],
+  channel: string,
+  selected?: CatalogItem,
+): ModalView {
   const options: PlainTextOption[] = items
     .slice(0, MAX_OPTIONS)
     .map((item) => ({
-      text: { type: "plain_text", text: clip(item.name) },
-      description: { type: "plain_text", text: clip(describeState(item)) },
+      text: { type: "plain_text", text: optionText(item) },
+      description: { type: "plain_text", text: optionDescription(item) },
       value: item.branch,
     }));
   return {
@@ -219,15 +276,17 @@ export function pickerModal(items: CatalogItem[], channel: string): ModalView {
     blocks: [
       {
         type: "input",
-        block_id: "item",
+        block_id: PICKER_ITEM_BLOCK_ID,
+        dispatch_action: true,
         label: { type: "plain_text", text: "Sandbox" },
         element: {
           type: "static_select",
-          action_id: "branch",
+          action_id: PICKER_ITEM_ACTION_ID,
           placeholder: { type: "plain_text", text: "Pick a feature" },
           options,
         },
       },
+      ...(selected ? [detailsBlock(selected)] : []),
       {
         type: "input",
         block_id: "action",

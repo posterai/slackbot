@@ -2,9 +2,9 @@ import type { Octokit } from "@octokit/rest";
 import type { Logger } from "@slack/bolt";
 import type { WebClient } from "@slack/web-api";
 import { getOctokit, splitRepo } from "@/lib/github";
-import { ACTION_LABELS } from "./catalog";
+import { ACTION_LABELS, type CatalogItem, findPr } from "./catalog";
 import { type SandboxConfig, sandboxConfig } from "./config";
-import type { ActionRequest } from "./views";
+import { type ActionRequest, describePr, itemTitle } from "./views";
 
 export function isAllowedChannel(
   channel: string | undefined,
@@ -97,8 +97,12 @@ export async function findRunUrl(
   return undefined;
 }
 
-function headline(request: ActionRequest, userId: string): string {
-  return `*${request.name}*: ${ACTION_LABELS[request.action].toLowerCase()} (\`${request.action}\`), requested by <@${userId}>.`;
+function headline(
+  request: ActionRequest,
+  userId: string,
+  pr?: CatalogItem,
+): string {
+  return `${itemTitle(pr ?? request)}: ${ACTION_LABELS[request.action].toLowerCase()} (\`${request.action}\`), requested by <@${userId}>.`;
 }
 
 /**
@@ -135,6 +139,11 @@ export async function runSandboxAction({
   await onPosted?.();
 
   const octokit = getOctokit();
+  // Nice to have, so never in the way of starting the sandbox.
+  const prLookup = findPr(octokit, config, request.branch).catch((error) => {
+    logger.warn("couldn't look up the sandbox's PR", error);
+    return undefined;
+  });
   try {
     await dispatchWorkflow(
       octokit,
@@ -156,15 +165,23 @@ export async function runSandboxAction({
     return;
   }
 
-  const runUrl = await findRunUrl(octokit, config, ts).catch((error) => {
-    logger.warn("couldn't find the sandbox workflow run", error);
-    return undefined;
-  });
+  const [pr, runUrl] = await Promise.all([
+    prLookup,
+    findRunUrl(octokit, config, ts).catch((error) => {
+      logger.warn("couldn't find the sandbox workflow run", error);
+      return undefined;
+    }),
+  ]);
+  // What to look at, for whoever tries it; pausing or deleting doesn't need it.
+  const about = pr && request.action === "up" ? describePr(pr) : [];
   await client.chat.update({
     channel: request.channel,
     ts,
-    text: `${headline(request, userId)} Working on it${
-      request.action === "up" ? " (a few minutes)" : ""
-    }. Updates in the thread.${runUrl ? ` <${runUrl}|Progress>` : ""}`,
+    text: [
+      `${headline(request, userId, pr)} Working on it${
+        request.action === "up" ? " (a few minutes)" : ""
+      }. Updates in the thread.${runUrl ? ` <${runUrl}|Progress>` : ""}`,
+      ...about,
+    ].join("\n"),
   });
 }

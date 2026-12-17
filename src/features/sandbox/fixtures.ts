@@ -17,6 +17,11 @@ export const candidate = (over: Partial<Candidate> = {}): Candidate => ({
   prNumber: 917,
   prTitle: "Impact site wizard",
   prUrl: "https://github.com/posterai/pcaicode/pull/917",
+  prAuthor: "octocat",
+  summary: {
+    intro: "Build an impact site in a few steps.",
+    highlights: ["Pick a layout."],
+  },
   ...over,
 });
 

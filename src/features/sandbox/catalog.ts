@@ -1,6 +1,8 @@
+import type { Octokit } from "@octokit/rest";
 import { Sandbox } from "e2b";
 import { getOctokit, splitRepo } from "@/lib/github";
 import { type SandboxConfig, sandboxConfig } from "./config";
+import { type PrSummary, summarizePr } from "./summary";
 
 export const ACTIONS = ["up", "stop", "destroy"] as const;
 export type SandboxAction = (typeof ACTIONS)[number];
@@ -17,6 +19,9 @@ export type Candidate = {
   prNumber: number;
   prTitle: string;
   prUrl: string;
+  /** GitHub login. */
+  prAuthor?: string;
+  summary: PrSummary;
 };
 
 /** A live E2B sandbox, from the metadata pcaicode's `registry.ts` `toMetadata` writes. */
@@ -36,8 +41,39 @@ export type CatalogItem = {
   branch: string;
   prNumber?: number;
   prUrl?: string;
+  prAuthor?: string;
+  summary?: PrSummary;
   sandbox?: LiveSandbox;
 };
+
+const prName = (title: string, number: number) => `${title} (#${number})`;
+
+/** The open PR for a branch, labeled or not; undefined if there isn't one. */
+export async function findPr(
+  octokit: Octokit,
+  config: SandboxConfig,
+  branch: string,
+): Promise<CatalogItem | undefined> {
+  const { owner, repo } = splitRepo(config.SANDBOX_REPO);
+  const { data } = await octokit.rest.pulls.list({
+    owner,
+    repo,
+    state: "open",
+    head: `${owner}:${branch}`,
+    per_page: 1,
+  });
+  const pr = data[0];
+  return (
+    pr && {
+      name: prName(pr.title, pr.number),
+      branch,
+      prNumber: pr.number,
+      prUrl: pr.html_url,
+      prAuthor: pr.user?.login,
+      summary: summarizePr(pr.body),
+    }
+  );
+}
 
 export async function listCandidates(
   config: SandboxConfig = sandboxConfig(),
@@ -63,6 +99,8 @@ export async function listCandidates(
       prNumber: pr.number,
       prTitle: pr.title,
       prUrl: pr.html_url,
+      prAuthor: pr.user?.login,
+      summary: summarizePr(pr.body),
     }));
 }
 
@@ -116,10 +154,12 @@ export function buildCatalog(
   }
 
   const items: CatalogItem[] = candidates.map((c) => ({
-    name: `${c.prTitle} (#${c.prNumber})`,
+    name: prName(c.prTitle, c.prNumber),
     branch: c.branch,
     prNumber: c.prNumber,
     prUrl: c.prUrl,
+    prAuthor: c.prAuthor,
+    summary: c.summary,
     sandbox: byBranch.get(c.branch),
   }));
   const listed = new Set(candidates.map((c) => c.branch));

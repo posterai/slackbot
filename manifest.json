@@ -24,7 +24,7 @@
         "description": "Start, pause, delete or list review sandboxes",
         "usage_hint": "[status | up|stop|destroy <#PR or name> | help]",
         "should_escape": false,
-        "url": "https://<your-domain>/api/slack/events"
+        "url": "https://slackbot-five-omega.vercel.app/api/slack/events"
       }
     ]
   },
@@ -35,12 +35,12 @@
   },
   "settings": {
     "event_subscriptions": {
-      "request_url": "https://<your-domain>/api/slack/events",
+      "request_url": "https://slackbot-five-omega.vercel.app/api/slack/events",
       "bot_events": ["app_home_opened"]
     },
     "interactivity": {
       "is_enabled": true,
-      "request_url": "https://<your-domain>/api/slack/events"
+      "request_url": "https://slackbot-five-omega.vercel.app/api/slack/events"
     },
     "org_deploy_enabled": true,
     "socket_mode_enabled": false,

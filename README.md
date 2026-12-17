@@ -37,7 +37,7 @@ Each capability is a **feature** in `src/features/`. The first one is **review s
 1. Go to https://api.slack.com/apps/new → *From an app manifest*, then paste [`manifest.json`](./manifest.json).
 2. Install it to the workspace, copy the **Bot User OAuth Token** (`SLACK_BOT_TOKEN`) and, under Basic Information, the **Signing Secret** (`SLACK_SIGNING_SECRET`).
 3. Invite the bot to the sandbox channel (`/invite @PosterChild`). Put the channel's ID in `SANDBOX_ALLOWED_CHANNEL_IDS`.
-4. In pcaicode, set the `SLACK_SANDBOX_BOT_TOKEN` secret to this bot token, so the workflow's replies come from the same bot.
+4. In pcaicode, set the `SLACK_SANDBOX_BOT_TOKEN` secret to this bot token, so the workflow's replies come from the same bot. Also set the `SLACK_SANDBOX_CHANNEL_ID` **variable** (not a secret) to the sandbox channel's ID; it's where runs started from the Actions tab post.
 
 ### 3. Environment
 
@@ -47,7 +47,7 @@ Copy [`.env.example`](./.env.example) to `.env.local` for local dev, or set the 
 - `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and `GITHUB_APP_INSTALLATION_ID`.
 - `SANDBOX_ALLOWED_CHANNEL_IDS` and `E2B_API_KEY`.
 
-The other `SANDBOX_*` variables have defaults that match pcaicode. Config is checked on first use, and a missing variable shows up as a clear error in the logs.
+The other `SANDBOX_*` variables have defaults that match pcaicode. Config is checked on first use, and a missing variable shows up as an error in Slack and in the logs.
 
 ### 4. Run locally
 
@@ -61,7 +61,9 @@ Or with the Slack CLI: `slack app link`, then `slack run`; `.slack/hooks.json` u
 ### 5. Deploy
 
 1. Import the repo in Vercel and set the environment variables.
-2. In the Slack app's manifest, set every `url`/`request_url` to `https://<your-vercel-domain>/api/slack/events`.
+2. Redeploy after changing any variable; running deployments keep the old values.
+3. `manifest.json` points at the production domain. If that changes, update every `url`/`request_url` there and in the Slack app.
+4. In the Slack app, verify the URL under **Event Subscriptions**. Do this last: it fails until the deployment has a valid `SLACK_BOT_TOKEN` and `SLACK_SIGNING_SECRET`.
 
 ## Development
 
